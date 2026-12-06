@@ -31,13 +31,18 @@ jobs:
         run: |
           conda install -y -n cuda-build --override-channels -c nvidia/label/cuda-13.2.0 -c defaults cuda-nvcc cuda-cudart-dev cuda-crt
           if ($LASTEXITCODE -ne 0) { throw "conda install failed" }
-          $prefix = (conda run -n cuda-build python -c "import os;print(os.environ['CONDA_PREFIX'])").Trim()
-          if (!$prefix) { throw "No Conda prefix" }
-          $nvcc = Join-Path $prefix 'Library\bin\nvcc.exe'
-          if (!(Test-Path $nvcc)) { throw "Missing nvcc: $nvcc" }
-          Add-Content $env:GITHUB_ENV "CUDA_ROOT=$prefix"
-          Add-Content $env:GITHUB_PATH (Join-Path $prefix 'Library\bin')
-          & $nvcc --version
+          $envs = (& conda env list --json | ConvertFrom-Json).envs
+          $prefix = @($envs | Where-Object { (Split-Path $_ -Leaf) -eq 'cuda-build' } | Select-Object -First 1)[0]
+          if ([string]::IsNullOrWhiteSpace($prefix)) { throw "cuda-build Conda prefix not found" }
+          $nvcc = Get-ChildItem $prefix -Recurse -Filter nvcc.exe -File | Select-Object -First 1
+          if (!$nvcc) { throw "nvcc.exe not found under $prefix" }
+          $root = Split-Path -Parent (Split-Path -Parent $nvcc.FullName)
+          Add-Content $env:GITHUB_ENV "CUDA_ROOT=$root"
+          Add-Content $env:GITHUB_ENV "CUDA_PATH=$root"
+          Add-Content $env:GITHUB_ENV "CUDA_NVCC=$($nvcc.FullName)"
+          Add-Content $env:GITHUB_PATH $nvcc.DirectoryName
+          Write-Output "CUDA_ROOT=$root"
+          & $nvcc.FullName --version
       - name: Toolchain check
         shell: pwsh
         run: |
@@ -45,7 +50,7 @@ jobs:
           cmake --version
       - name: Configure
         shell: pwsh
-        run: cmake -S engine/src/q4lite -B build-q4lite -G Ninja -DCMAKE_BUILD_TYPE=Release -DQ4LITE_CUDA_ARCH=89 -DQ4LITE_VENDORED_ZSTD=ON -DCUDAToolkit_ROOT="$env:CUDA_ROOT" -DCMAKE_CUDA_COMPILER="$env:CUDA_ROOT/Library/bin/nvcc.exe"
+        run: cmake -S engine/src/q4lite -B build-q4lite -G Ninja -DCMAKE_BUILD_TYPE=Release -DQ4LITE_CUDA_ARCH=89 -DQ4LITE_VENDORED_ZSTD=ON -DCUDAToolkit_ROOT="$env:CUDA_ROOT" -DCMAKE_CUDA_COMPILER="$env:CUDA_NVCC"
       - name: Build native CUDA Q4 Lite
         shell: pwsh
         run: cmake --build build-q4lite --target strata-q4-lite q4_bias_test --parallel 2
