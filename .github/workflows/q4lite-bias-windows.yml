@@ -21,11 +21,23 @@ jobs:
           persist-credentials: false
           ref: ${{ inputs.ref }}
       - uses: ilammy/msvc-dev-cmd@v1
-      - uses: Jimver/cuda-toolkit@v0.2.36
+      - uses: conda-incubator/setup-miniconda@v4
         with:
-          cuda: '13.2.0'
-          method: network
-          sub-packages: '["nvcc","cudart","cudart_dev","cublas","cublas_dev"]'
+          activate-environment: cuda-build
+          python-version: '3.12'
+          auto-update-conda: false
+      - name: Install CUDA 13.2 compiler via Conda
+        shell: pwsh
+        run: |
+          conda install -y -n cuda-build --override-channels -c nvidia/label/cuda-13.2.0 -c defaults cuda-nvcc cuda-cudart-dev cuda-crt
+          if ($LASTEXITCODE -ne 0) { throw "conda install failed" }
+          $prefix = (conda run -n cuda-build python -c "import os;print(os.environ['CONDA_PREFIX'])").Trim()
+          if (!$prefix) { throw "No Conda prefix" }
+          $nvcc = Join-Path $prefix 'Library\bin\nvcc.exe'
+          if (!(Test-Path $nvcc)) { throw "Missing nvcc: $nvcc" }
+          Add-Content $env:GITHUB_ENV "CUDA_ROOT=$prefix"
+          Add-Content $env:GITHUB_PATH (Join-Path $prefix 'Library\bin')
+          & $nvcc --version
       - name: Toolchain check
         shell: pwsh
         run: |
@@ -33,7 +45,7 @@ jobs:
           cmake --version
       - name: Configure
         shell: pwsh
-        run: cmake -S engine/src/q4lite -B build-q4lite -G Ninja -DCMAKE_BUILD_TYPE=Release -DQ4LITE_CUDA_ARCH=89 -DQ4LITE_VENDORED_ZSTD=ON
+        run: cmake -S engine/src/q4lite -B build-q4lite -G Ninja -DCMAKE_BUILD_TYPE=Release -DQ4LITE_CUDA_ARCH=89 -DQ4LITE_VENDORED_ZSTD=ON -DCUDAToolkit_ROOT="$env:CUDA_ROOT" -DCMAKE_CUDA_COMPILER="$env:CUDA_ROOT/Library/bin/nvcc.exe"
       - name: Build native CUDA Q4 Lite
         shell: pwsh
         run: cmake --build build-q4lite --target strata-q4-lite q4_bias_test --parallel 2
