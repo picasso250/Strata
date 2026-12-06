@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   windows-cuda13:
-    runs-on: windows-2022
+    runs-on: windows-2025
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
@@ -23,9 +23,9 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
       - uses: Jimver/cuda-toolkit@v0.2.36
         with:
-          cuda: '13.0.0'
+          cuda: '13.2.0'
           method: network
-          sub-packages: '["nvcc","cudart","cudart_dev","cublas","cublas_dev","visual_studio_integration"]'
+          sub-packages: '["nvcc","cudart","cudart_dev","cublas","cublas_dev"]'
       - name: Toolchain check
         shell: pwsh
         run: |
