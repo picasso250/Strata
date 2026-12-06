@@ -26,7 +26,7 @@ KNOWN = {"--serve": 0, "--model": 1, "--native": 1, "--ple-gguf": 1, "--max-ctx"
 IGNORED_FLAGS = {"--vision": 1, "--loop-coda": 1, "--loop-direct-t1": 0, "--spec-min-p": 1,
                  "--conversation-cache-mib": 1, "--ple-io": 1, "--threads": 1, "--batch": 1, "--logits-rows": 1, "--kv-init": 1, "--tail-role-token": 1, "--session-save-reclaim": 0,
                  "--no-mmap": 0, "--ple-ram": 1}
-GEN_KEYS = {"temperature", "top_p", "top_k", "min_p", "seed", "penalty_repeat", "penalty_freq", "penalty_present", "penalty_last_n", "pen_from", "thinking"}
+GEN_KEYS = {"temperature", "top_p", "top_k", "min_p", "seed", "penalty_repeat", "penalty_freq", "penalty_present", "penalty_last_n", "pen_from", "thinking", "logit_bias"}
 LOOP_GEN_KEYS = {"loop_passes", "loop_cd_omega", "loop_cd_thinking"}                  # the engine since 2eea8b18f1 (INT #48), and only with a Loop loaded
 END_IDS = tuple(int(x) for x in (os.environ.get("Q4S_MOCK_END_IDS") or "248046,248044").split(","))
 
@@ -93,7 +93,7 @@ def main(argv=None) -> int:
     loop_file = opts.get("--loop-adapter") or opts.get("--loop-file")                      # Q4S_MOCK_OLD=1: an engine from before the Loop (it rejects the flag's keys)
     loop_passes = int(opts.get("--loop-passes") or opts.get("--loop") or 2) if loop_file and not os.environ.get("Q4S_MOCK_OLD") else 0
     say(f"INFO engine=strata-q4-lite-serve-0 arch=qwen4exp_q4_lite backend=cuda model={base} layers=40 vocab=248320 chunk={chunk} session_reuse=1 tier=A vram_ranks=256 host_ranks=0 "
-        f"spec=off images=0 loop={1 if loop_passes else 0}" + (f" loop_passes={loop_passes}" if loop_passes else "") + " vram_experts=10240 host_experts=0 embed_host=0"
+        f"spec=off images=0 loop={1 if loop_passes else 0}" + (f" loop_passes={loop_passes}" if loop_passes else "") + (" logit_bias=1" if not os.environ.get("Q4S_MOCK_NO_BIAS") else "") + " vram_experts=10240 host_experts=0 embed_host=0"
         + (f" batch_slots={slots}" if slots > 1 else ""))
     say(f"READY {ctx} stop")
     stop = threading.Event()

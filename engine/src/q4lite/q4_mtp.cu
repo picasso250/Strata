@@ -696,9 +696,10 @@ void apply_pen(float* lg, int V, const SpecSampling& q, const std::vector<int>& 
 // the candidate distribution the serve's pick() draws from (same tie rules, same cuts); greedy: a point mass on the first maximum.  lg_in is not modified (penalties work on a copy).
 void make_dist(const float* lg_in, int V, const SpecSampling& q, const std::vector<int>& seq, std::vector<float>& copy, std::vector<int>& scratch, Dist& d) {
     const float* lg = lg_in;
-    if (q.has_penalty() && q.pen_last_n != 0) {
+    if (!q.logit_bias.empty() || (q.has_penalty() && q.pen_last_n != 0)) {
         copy.assign(lg_in, lg_in + V);
-        apply_pen(copy.data(), V, q, seq, scratch);
+        apply_logit_bias(copy.data(), V, q.logit_bias);
+        if (q.has_penalty() && q.pen_last_n != 0) apply_pen(copy.data(), V, q, seq, scratch);
         lg = copy.data();
     }
     if (q.temperature <= 0.0f) {
@@ -806,7 +807,7 @@ bool SpecDecoder::decode(std::vector<int>& seq, int& made, int limit, const Spec
                          const std::function<bool()>& cancelled, SpecStats* st, DecodeEnd& end, std::string& err) {
     using clk = std::chrono::steady_clock;
     const int K = K_, V = eng_.vocab();
-    const bool sampled = force_host || sp.temperature > 0.0f || sp.has_penalty();
+    const bool sampled = force_host || sp.temperature > 0.0f || sp.has_penalty() || !sp.logit_bias.empty();
     end = DecodeEnd::Done;
     if (!eng_.window_ok(K + 1)) { end = DecodeEnd::NeedPlain; return true; }
     const bool host_src = hd_ != nullptr;

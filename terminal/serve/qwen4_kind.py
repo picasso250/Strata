@@ -434,7 +434,7 @@ def loop_direct_default(cfg: dict | None) -> bool:
     return bool(loop) and qwen4_family.loop_ready(qwen4_family.build_of_model_name(cfg.get("model_name")), cfg.get("backend"))
 
 
-REFUSED = {"logprobs": "logprobs: not supported by the Qwen4-35B-A3B engine yet", "logit_bias": "logit_bias: not supported by the Qwen4-35B-A3B engine yet"}
+REFUSED = {"logprobs": "logprobs: not supported by the Qwen4-35B-A3B engine yet"}
 
 
 def refuse(engine, req: dict) -> None:
@@ -444,8 +444,8 @@ def refuse(engine, req: dict) -> None:
     from serve.server_parts.core import top_logprobs
     if top_logprobs(req) is not None:
         raise ValueError(REFUSED["logprobs"])
-    if isinstance(req, dict) and req.get("logit_bias"):
-        raise ValueError(REFUSED["logit_bias"])
+    # logit_bias capability is checked against the engine INFO line by
+    # logit_bias.validate_request: older q4lite builds still return HTTP 400.
 
 
 def engine_serves(cfg: dict, exe: str | None = None) -> bool:

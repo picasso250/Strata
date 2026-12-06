@@ -465,22 +465,21 @@ class StrataServe(unittest.TestCase):
         noisy = {"temperature": 1.0, "logprobs": 3, "logit_bias": {"1": 2}, "strata_checkpoint": False, "strata_prefix": {"tokens": 4},
                  "experimental_speed_projection": True, "strata_img_keys": ["ab"]}
         keys = server.StrataEngine.sampling_keys(noisy, q4s=True)
-        for banned in ("hold", "logprobs", "image", "loop", "pin=", "ckpt", "img_keys", "cvec", "bias"):
+        for banned in ("hold", "logprobs", "image", "loop", "pin=", "ckpt", "img_keys", "cvec"):
             self.assertNotIn(banned, keys, banned)
-        self.assertEqual(keys, " temperature=1.0")
+        self.assertEqual(keys, " temperature=1.0 logit_bias=1:2")
         self.assertEqual(server.StrataEngine.sampling_keys({"loop_passes": 1}, q4s=True), " loop_passes=1")             # the Loop's keys (INT #48; _run sends them only to an engine whose INFO says loop_passes)
         self.assertEqual(server.StrataEngine.sampling_keys({"loop_passes": 2, "loop_cd_omega": 0.5, "loop_cd_thinking": True}, q4s=True), " loop_passes=2 loop_cd_omega=0.5 loop_cd_thinking=1")
         old = server.StrataEngine.sampling_keys({"temperature": 0.7, "min_p": 0.1, "presence_penalty": 1.5})                  # the generic branch is unchanged
         self.assertIn("min_p=0.1", old)
         self.assertEqual(server.StrataEngine.sampling_keys({"temperature": 0.7, "top_p": 0.5, "min_p": 0.1}, ling32=True), " temperature=0.7 top_p=0.5")
 
-    def test_logprobs_and_logit_bias_are_refused_for_this_engine_only(self):
+    def test_logprobs_still_refused_but_bias_goes_to_capability_validation(self):
         eng = mock.Mock(q4s_engine=True, ling32_engine=False, hy4_engine=False, inkling_engine=False, split_engine=False)
         with self.assertRaises(ValueError):
             K.refuse(eng, {"logprobs": True, "top_logprobs": 2})
-        with self.assertRaises(ValueError):
-            K.refuse(eng, {"logit_bias": {"5": 1}})
-        K.refuse(eng, {"min_p": 0.1, "presence_penalty": 1.5})                     # these pass
+        K.refuse(eng, {"logit_bias": {"5": 1}})
+        K.refuse(eng, {"min_p": 0.1, "presence_penalty": 1.5})
         other = mock.Mock(q4s_engine=False)
         K.refuse(other, {"logprobs": True, "top_logprobs": 2})                       # not this engine: the others' own rules apply
 

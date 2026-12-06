@@ -122,6 +122,7 @@ inline int q4_serve_batch(Q4Engine& E, const ServeCfg& cfg) {
         const double t1 = now_s();
         while (made < limit) {
             if (lg.size() < static_cast<size_t>(V) || !finite_row(lg.data(), V)) { finish = "nonfinite"; break; }
+            apply_logit_bias(lg.data(), V, q.logit_bias);
             apply_penalties(lg.data(), V, q, s.tok, cnt);
             const int next = pick(lg.data(), V, q, rng);
             s.tok.push_back(next);
@@ -134,6 +135,7 @@ inline int q4_serve_batch(Q4Engine& E, const ServeCfg& cfg) {
                 SpecSampling sp;
                 sp.temperature = q.temperature; sp.top_p = q.top_p; sp.min_p = q.min_p; sp.top_k = q.top_k; sp.seed = q.seed;
                 sp.pen_repeat = q.pen_repeat; sp.pen_freq = q.pen_freq; sp.pen_present = q.pen_present; sp.pen_last_n = q.pen_last_n; sp.pen_from = q.pen_from;
+                sp.logit_bias = q.logit_bias;
                 SpecDecoder::DecodeEnd end = SpecDecoder::DecodeEnd::Done;
                 if (!spec->start(q.ids.data() + last_off, last_n, last_off, next, err) ||
                     !spec->decode(s.tok, made, limit, sp, rng,
@@ -174,6 +176,7 @@ inline int q4_serve_batch(Q4Engine& E, const ServeCfg& cfg) {
         GenReq q;
         std::string perr;
         if (!parse_gen((co ? "GEN 1" : "GEN") + bline.substr(p2), q, perr)) { proto("ERR %s", perr.c_str()); return; }
+        if (!logit_bias_ids_valid(q.logit_bias, V)) { proto("ERR logit_bias: token ID outside vocabulary (%d)", V); return; }
         if (k < 0 || k >= S || sl[k].st != St::Idle) { proto(co ? "ERR BCO: no such free slot" : "ERR BGEN: no such free slot"); return; }
         if (q.has_image) { proto("ERR image: a picture request runs as a single request (GEN) while no other request is running"); return; }
         if (mm_dirty) {   // the last single request was a picture: the identity table back, and slot 0 starts over (its cells were rotated by the picture's positions)

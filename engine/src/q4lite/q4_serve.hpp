@@ -20,6 +20,7 @@
 // last token that was never fed) continues from there; anything else resets (the recurrent state cannot be rewound).  RESUME n says how many prompt tokens were not read again.
 #pragma once
 
+#include "q4_bias.hpp"
 #include "q4_engine.hpp"
 #include "q4_mtp.hpp"
 #include "q4_vision.hpp"
@@ -146,6 +147,7 @@ struct GenReq {
     std::vector<std::string> images;   // image=<path> keys (percent-decoded), in prompt order
     int loop_passes = 0;       // GEN loop_passes=N (0: not given)
     std::vector<int> ids;
+    LogitBias logit_bias;
     bool has_penalty() const { return pen_repeat != 1.0f || pen_freq != 0.0f || pen_present != 0.0f; }
 };
 
@@ -204,6 +206,9 @@ inline bool parse_gen(const std::string& line, GenReq& r, std::string& err) {
         else if (key == "penalty_present") r.pen_present = static_cast<float>(d);
         else if (key == "penalty_last_n") r.pen_last_n = static_cast<int>(d);
         else if (key == "pen_from") r.pen_from = static_cast<int>(d);
+        else if (key == "logit_bias") {
+            if (!parse_logit_bias(val, r.logit_bias, err)) return false;
+        }
         else if (key == "loop_passes") r.loop_passes = static_cast<int>(d);
         else if (key == "loop_cd_omega" || key == "loop_cd_thinking") continue;   // the owner's Loop has its own </think> gate: nothing to set per request
         else if (key == "thinking" || key == "pcie_frac" || key == "spec_min_p" || key == "prefill_pipe") continue;   // not ours (the template is Python-side) / tuning keys of other engines
@@ -337,7 +342,7 @@ inline void chunk_rows(Q4Engine& E, const MmPrompt& mp, int done, int n, std::ve
 inline int q4_serve(Q4Engine& E, const ServeCfg& cfg) {
     using namespace serve_detail;
     const int V = cfg.vocab, max_ctx = cfg.max_ctx;
-    proto("INFO engine=strata-q4-lite-serve-0 arch=qwen4exp_q4_lite backend=cuda model=%s layers=%d vocab=%d chunk=%d session_reuse=1 tier=%s vram_ranks=%d host_ranks=%d spec=%s images=%d loop=%d%s%s",
+    proto("INFO engine=strata-q4-lite-serve-0 arch=qwen4exp_q4_lite backend=cuda model=%s layers=%d vocab=%d chunk=%d session_reuse=1 tier=%s vram_ranks=%d host_ranks=%d spec=%s images=%d loop=%d logit_bias=1%s%s",
           cfg.model_base.c_str(), cfg.layers, V, cfg.chunk, cfg.tier.c_str(), cfg.vram_ranks, cfg.host_ranks, cfg.mtp ? "mtp" : "off", cfg.vision && E.mm_enabled() ? 1 : 0, cfg.loop_passes >= 2 ? 1 : 0,
           cfg.loop_passes >= 2 ? (" loop_passes=" + std::to_string(cfg.loop_passes)).c_str() : "", cfg.extra_info.c_str());
     proto("READY %d stop", max_ctx);
@@ -367,6 +372,10 @@ inline int q4_serve(Q4Engine& E, const ServeCfg& cfg) {
         std::string perr;
         if (!parse_gen(line, q, perr)) {
             proto("ERR %s", perr.c_str());
+            continue;
+        }
+        if (!logit_bias_ids_valid(q.logit_bias, V)) {
+            proto("ERR logit_bias: token ID outside vocabulary (%d)", V);
             continue;
         }
         in.stop.store(false);
@@ -459,6 +468,7 @@ inline int q4_serve(Q4Engine& E, const ServeCfg& cfg) {
         const double t1 = now_s();
         while (made < limit) {
             if (lg.size() < static_cast<size_t>(V) || !finite_row(lg.data(), V)) { finish = "nonfinite"; break; }
+            apply_logit_bias(lg.data(), V, q.logit_bias);
             apply_penalties(lg.data(), V, q, tok, cnt);
             const int next = pick(lg.data(), V, q, rng);
             tok.push_back(next);
@@ -472,6 +482,7 @@ inline int q4_serve(Q4Engine& E, const ServeCfg& cfg) {
                 SpecSampling sp;
                 sp.temperature = q.temperature; sp.top_p = q.top_p; sp.min_p = q.min_p; sp.top_k = q.top_k; sp.seed = q.seed;
                 sp.pen_repeat = q.pen_repeat; sp.pen_freq = q.pen_freq; sp.pen_present = q.pen_present; sp.pen_last_n = q.pen_last_n; sp.pen_from = q.pen_from;
+                sp.logit_bias = q.logit_bias;
                 SpecDecoder::DecodeEnd end = SpecDecoder::DecodeEnd::Done;
                 have_stats = true;
                 if (!spec->start(q.ids.data() + last_off, last_n, last_off, next, err) ||

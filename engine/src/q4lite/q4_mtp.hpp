@@ -12,6 +12,7 @@
 //   logits = lm_head(final hyper_connection_mixer(Rm))                    -> the token at p + 2 (lm_head and embedding are the target's)
 // Step 2 feeds (Rm, the drafted token, p + 1) in again.
 #pragma once
+#include "q4_bias.hpp"
 
 #include "q4_draft.hpp"
 #include "q4_engine.hpp"
@@ -98,6 +99,7 @@ struct SpecSampling {
     uint64_t seed = 0;
     float pen_repeat = 1.0f, pen_freq = 0.0f, pen_present = 0.0f;
     int pen_last_n = 64, pen_from = -1;
+    LogitBias logit_bias;
     bool has_penalty() const { return pen_repeat != 1.0f || pen_freq != 0.0f || pen_present != 0.0f; }
 };
 bool spec_generate_sampled(Q4Engine& eng, Q4Mtp& mtp, const int* prompt, int P, int gen, int K, const SpecSampling& sp, std::vector<int>& out, SpecStats& st, std::string& err);

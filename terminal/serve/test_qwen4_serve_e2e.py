@@ -5,7 +5,7 @@ byte-level tokenizer made the way setup makes the real one (strata_tokenizer.ext
 - chat completions, non-streaming and SSE: the answer, the finish reason, the usage
 - the GEN line: temperature / top_p / top_k / min_p / the penalties (presence 1.5 passes) and never hold=, logprobs=, image= or a loop key
 - the effort levels through the dialect: the prompt says "Reasoning effort is set to high | low | xhigh | off" and ends `<think>` or, for off, `<think></think>`
-- the 400s: logprobs and logit_bias are refused before anything is sent
+- logprobs still gets a 400; logit_bias reaches capable engines and old engines reject it
 - ERR answers one request and the engine stays up; a closed stream is STOPped and the next request runs
 
     python -m pytest serve/test_qwen4_serve_e2e.py
@@ -251,15 +251,25 @@ class Serve(unittest.TestCase):
         ask(h, reasoning_effort="low")
         self.assertIn("Reasoning effort is set to low.", h.gens()[-1][1])
 
-    def test_logprobs_and_logit_bias_are_refused_before_anything_is_sent(self):
+    def test_logprobs_refused_and_bias_transported_only_with_engine_capability(self):
         h = self.run_harness()
-        code, body = post_error(h.base + "/v1/chat/completions", {"model": "qwen4-35b-a3b", "messages": [{"role": "user", "content": "hi"}], "logprobs": True, "top_logprobs": 2, "max_tokens": 4})
+        req = {"model": "qwen4-35b-a3b", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 4}
+        code, body = post_error(h.base + "/v1/chat/completions", {**req, "logprobs": True, "top_logprobs": 2})
         self.assertEqual(code, 400)
         self.assertIn("Qwen4-35B-A3B engine", json.dumps(body))
-        code, body = post_error(h.base + "/v1/chat/completions", {"model": "qwen4-35b-a3b", "messages": [{"role": "user", "content": "hi"}], "logit_bias": {"5": 1}, "max_tokens": 4})
+        self.assertEqual(h.gens(), [])
+        post_json(h.base + "/v1/chat/completions", {**req, "logit_bias": {"5": -100, "3": 2.5}})
+        self.assertIn("logit_bias=3:2.5,5:-100", h.gens()[-1][0])
+        ask(h)
+        self.assertFalse(any(k.startswith("logit_bias=") for k in h.gens()[-1][0]))
+        code, body = post_error(h.base + "/v1/chat/completions", {**req, "logit_bias": {"9999999": -1}})
         self.assertEqual(code, 400)
-        self.assertEqual(h.gens(), [])                                  # nothing reached the engine
-        self.assertEqual(ask(h)["choices"][0]["message"]["content"], "ok")      # and it is still up
+        self.assertIn("logit_bias", json.dumps(body))
+        old = self.run_harness(env={"Q4S_MOCK_NO_BIAS": "1"})
+        code, body = post_error(old.base + "/v1/chat/completions", {**req, "logit_bias": {"5": 1}})
+        self.assertEqual(code, 400)
+        self.assertIn("logit_bias", json.dumps(body))
+        self.assertEqual(old.gens(), [])
 
     def test_a_streamed_answer(self):
         h = self.run_harness(scripts=("</think>hello<|im_end|>",))
