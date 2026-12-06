@@ -1,0 +1,37 @@
+name: Q4 Lite logit-bias native compile
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or commit to build
+        required: true
+        default: feature/q4lite-logit-bias
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  q4lite-cuda13:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    container: nvidia/cuda:13.0.2-devel-ubuntu24.04
+    steps:
+      - name: Dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git ca-certificates cmake ninja-build libzstd-dev
+          nvcc --version | tail -3
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+      - name: Configure
+        run: |
+          cmake -S engine/src/q4lite -B build-q4lite -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQ4LITE_CUDA_ARCH=89
+      - name: Build native CUDA Q4 Lite
+        run: cmake --build build-q4lite --target strata-q4-lite q4_bias_test -j 2
+      - name: CPU bias unit tests
+        run: ctest --test-dir build-q4lite -R '^q4_bias_test$' --output-on-failure
